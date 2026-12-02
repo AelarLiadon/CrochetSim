@@ -5,7 +5,10 @@ intersections, normals and curvature.  :class:`SelfIntersectionDetector`,
 :class:`SurfaceMetrics` and :class:`Certifier` are the API.
 """
 
+from __future__ import annotations
+
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -46,6 +49,7 @@ class Verdict(Enum):
 
     @property
     def description(self) -> str:
+        """Description of the verdict."""
         return {
             Verdict.CLEAN: "CLEAN - no self-intersection",
             Verdict.TIGHT: "TIGHT - close edge pairs, but no crossing",
@@ -69,7 +73,16 @@ class AngleStats:
     label: str = ""
 
     @classmethod
-    def from_array(cls, a, label: str = "") -> "AngleStats":
+    def from_array(cls, a: np.ndarray | Sequence[float], label: str = "") -> AngleStats:
+        """Summarise an array of angle measurements.
+
+        Parameters:
+        - a: Angles in degrees.
+        - label: Description of the measurement.
+
+        Returns:
+        - Aggregate statistics for the angles.
+        """
         a = np.asarray(a, dtype=float)
         if a.size == 0:
             return cls(count=0, label=label)
@@ -106,7 +119,7 @@ class NormalVariationStats:
     p90: float = 0.0
     p99: float = 0.0
     max: float = 0.0
-    frac_above: dict = field(default_factory=dict)
+    frac_above: dict[float, float] = field(default_factory=dict)
     nonplanarity_mean: float = 0.0
     angles: np.ndarray | None = None
 
@@ -115,8 +128,8 @@ class NormalVariationStats:
 class FaceInfo:
     """Planarity facts about a graph, and the Euler characteristic if known."""
 
-    n: int
-    m: int
+    n: int | None
+    m: int | None
     planar: bool | None = None
     connected: bool | None = None
     F: int | None = None
@@ -133,14 +146,15 @@ class ProximityReport:
     """
 
     min_dist: float
-    counts: dict
+    counts: dict[float, int]
     close_pairs: np.ndarray
     n_candidates: int
     n_tested: int
-    thresholds: tuple = (0.5, 0.8, 0.95)
+    thresholds: tuple[float, ...] = (0.5, 0.8, 0.95)
     pair_dist: np.ndarray | None = None
 
     def has_overlap(self) -> bool:
+        """Return whether any pair is below one of the thresholds."""
         return any(c > 0 for c in self.counts.values())
 
 
@@ -154,6 +168,7 @@ class IntersectionReport:
     n_tri: int = 0
 
     def crossing_count(self) -> int:
+        """Number of face pairs that intersect."""
         return len(self.face_pairs)
 
 
@@ -162,14 +177,14 @@ class CertifyConfig:
     """Thresholds for :class:`Certifier`."""
 
     clean_gap: float = DEFAULT_CLEAN_GAP
-    thresholds: tuple = (0.5, 0.8, 0.95)
+    thresholds: tuple[float, ...] = (0.5, 0.8, 0.95)
 
 
 # ---------------------------------------------------------------------------
 # faces
 # ---------------------------------------------------------------------------
-def _planar_faces(graph: nx.Graph, n: int, m: int):
-    """Faces of a connected planar graph as node-index cycles.
+def _planar_faces(graph: nx.Graph, n: int, m: int) -> tuple[list[list[int]] | None, FaceInfo]:
+    """Return the faces of a connected planar graph as node-index cycles.
 
     Returns ``(faces, info)``, where ``faces`` is None when the graph is not
     connected or not planar and ``info`` carries ``V - E + F``.
@@ -193,11 +208,11 @@ def _planar_faces(graph: nx.Graph, n: int, m: int):
                 seen.add((face[i], face[(i + 1) % len(face)]))
             faces.append(face)
     info.F = len(faces)
-    info.chi = info.n - info.m + len(faces)
+    info.chi = n - m + len(faces)
     return faces, info
 
 
-def _triangulate(faces) -> tuple[np.ndarray, np.ndarray]:
+def _triangulate(faces: Sequence[Sequence[int]]) -> tuple[np.ndarray, np.ndarray]:
     """Fan-triangulate faces into ``(tris(K, 3), owner(K,))``.
 
     The faces are non-planar in 3D, so they are triangulated before angles or
@@ -211,14 +226,14 @@ def _triangulate(faces) -> tuple[np.ndarray, np.ndarray]:
     return np.asarray(tris, dtype=np.int64), np.asarray(owner, dtype=np.int64)
 
 
-def _boundary_faces(faces, max_size: int = 8):
+def _boundary_faces(faces: Sequence[Sequence[int]], max_size: int = 8) -> list[list[int]]:
     """Drop the outer boundary faces, which are too large to measure.
 
     Their fan-triangulated slivers manufacture spurious intersections.  Use this
     for intersection and bending measurements; Gauss-Bonnet needs every face,
     boundary included.
     """
-    return [f for f in faces if 3 <= len(f) <= max_size]
+    return [list(f) for f in faces if 3 <= len(f) <= max_size]
 
 
 class FaceSet:
@@ -228,42 +243,78 @@ class FaceSet:
     which.  Use :meth:`small` for intersection and bending measurements.
     """
 
-    def __init__(self, faces: list[list[int]] | None, info: FaceInfo):
+    def __init__(self, faces: list[list[int]] | None, info: FaceInfo) -> None:
         self.faces = faces
         self.info = info
         self._tris: np.ndarray | None = None
         self._owners: np.ndarray | None = None
 
     @classmethod
-    def build(cls, graph: StitchGraph) -> "FaceSet":
+    def build(cls, graph: StitchGraph) -> FaceSet:
+        """Build the face set for a stitch graph.
+
+        Parameters:
+        - graph: The stitch graph to extract faces from.
+
+        Returns:
+        - The extracted face set and its planarity facts.
+        """
         faces, info = _planar_faces(graph.graph, graph.n, graph.m)
         return cls(faces, info)
 
     @classmethod
-    def of(cls, faces, graph: StitchGraph | None = None) -> "FaceSet":
-        """Wrap an existing face list (FaceInfo falls back to counting them)."""
-        faces = list(faces)
+    def of(
+        cls,
+        faces: Sequence[Sequence[int]] | None,
+        graph: StitchGraph | None = None,
+    ) -> FaceSet:
+        """Wrap an existing face list (FaceInfo falls back to counting them).
+
+        Parameters:
+        - faces: Face cycles as sequences of node ids.
+        - graph: Optional graph used to fill in ``n``, ``m`` and ``chi``.
+
+        Returns:
+        - A face set around the supplied faces.
+        """
+        face_list = [list(f) for f in faces] if faces is not None else []
         n = graph.n if graph is not None else None
         m = graph.m if graph is not None else None
-        chi = (n - m + len(faces)) if (n is not None and m is not None and faces) else None
-        return cls(faces, FaceInfo(n=n, m=m, planar=None, connected=None, F=len(faces), chi=chi))
+        chi = (n - m + len(face_list)) if (n is not None and m is not None and face_list) else None
+        return cls(
+            face_list,
+            FaceInfo(n=n, m=m, planar=None, connected=None, F=len(face_list), chi=chi),
+        )
 
-    def small(self, max_size: int = 8) -> "FaceSet":
+    def small(self, max_size: int = 8) -> FaceSet:
+        """Return a view without boundary faces larger than ``max_size``.
+
+        Parameters:
+        - max_size: Largest face, in nodes, to keep.
+
+        Returns:
+        - The filtered face set.
+        """
         return FaceSet(_boundary_faces(self.faces or [], max_size), self.info)
 
     def triangulate(self) -> tuple[np.ndarray, np.ndarray]:
+        """Return ``(triangles, owner)`` for the cached fan triangulation."""
         if self._tris is None:
             self._tris, self._owners = _triangulate(self.faces or [])
+        assert self._owners is not None
         return self._tris, self._owners
 
     def triangles(self) -> np.ndarray:
+        """Return the ``(k, 3)`` triangle arrays of this face set."""
         return self.triangulate()[0]
 
     def owners(self) -> np.ndarray:
+        """Return the face index that owns each triangle."""
         return self.triangulate()[1]
 
     @property
     def available(self) -> bool:
+        """Return whether face extraction produced any faces."""
         return bool(self.faces)
 
     def __len__(self) -> int:
@@ -278,17 +329,27 @@ class FaceSet:
         return f"FaceSet({len(self.faces or [])} faces, {kind})"
 
 
-def _face_list(faces) -> list[list[int]] | None:
+def _face_list(
+    faces: FaceSet | Sequence[Sequence[int]] | None,
+) -> list[list[int]] | None:
     """Accept a FaceSet, a plain face list, or None."""
     if faces is None:
         return None
     if isinstance(faces, FaceSet):
         return faces.faces
-    return list(faces)
+    return [list(f) for f in faces]
 
 
-def edge_lengths(x, edges) -> np.ndarray:
-    """Length of every edge, indexed by edge."""
+def edge_lengths(x: np.ndarray, edges: np.ndarray) -> np.ndarray:
+    """Return the length of every edge, indexed by edge.
+
+    Parameters:
+    - x: ``(n, 3)`` coordinates indexed by node id.
+    - edges: ``(m, 2)`` node-id pairs.
+
+    Returns:
+    - ``(m,)`` edge lengths.
+    """
     x = np.asarray(x, dtype=float).reshape(-1, 3)
     edges = np.asarray(edges, dtype=np.int64).reshape(-1, 2)
     return np.linalg.norm(x[edges[:, 0]] - x[edges[:, 1]], axis=1)
@@ -297,8 +358,8 @@ def edge_lengths(x, edges) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # self-intersection
 # ---------------------------------------------------------------------------
-def _seg_seg_dist(P1, D1, P2, D2):
-    """Vectorised minimum distance between segments ``[P1, P1+D1]``, ``[P2, P2+D2]``.
+def _seg_seg_dist(P1: np.ndarray, D1: np.ndarray, P2: np.ndarray, D2: np.ndarray) -> np.ndarray:
+    """Compute the vectorised minimum distance between two segment arrays.
 
     Ericson's clamped closest-point algorithm; all arguments are ``(k, 3)``.
     """
@@ -318,8 +379,13 @@ def _seg_seg_dist(P1, D1, P2, D2):
     return np.linalg.norm((P1 + s[:, None] * D1) - (P2 + t[:, None] * D2), axis=1)
 
 
-def _edge_proximity(x, edges, thresholds=(0.5, 0.8, 0.95), faces=None) -> ProximityReport:
-    """Distances between NON-adjacent edges - the rigorous overlap test.
+def _edge_proximity(
+    x: np.ndarray,
+    edges: np.ndarray,
+    thresholds: Sequence[float] = (0.5, 0.8, 0.95),
+    faces: Sequence[Sequence[int]] | None = None,
+) -> ProximityReport:
+    """Measure distances between NON-adjacent edges, the rigorous overlap test.
 
     Edges sharing a node are excluded, and when ``faces`` is given so are pairs that
     co-occur in a face.  Pruning a cKDTree on midpoints is lossless because all
@@ -368,8 +434,15 @@ def _edge_proximity(x, edges, thresholds=(0.5, 0.8, 0.95), faces=None) -> Proxim
     )
 
 
-def _segment_triangle_hit(p0, p1, t0, t1, t2, eps=1e-9):
-    """Vectorised Moller-Trumbore: does segment p0-p1 hit triangle t0t1t2?"""
+def _segment_triangle_hit(
+    p0: np.ndarray,
+    p1: np.ndarray,
+    t0: np.ndarray,
+    t1: np.ndarray,
+    t2: np.ndarray,
+    eps: float = 1e-9,
+) -> np.ndarray:
+    """Test whether each p0-p1 segment hits its t0-t1-t2 triangle."""
     d = p1 - p0
     e1, e2 = t1 - t0, t2 - t0
     h = np.cross(d, e2)
@@ -387,10 +460,11 @@ def _segment_triangle_hit(p0, p1, t0, t1, t2, eps=1e-9):
     return ok
 
 
-def _coplanar_triangle_overlap(P, Q, eps=1e-7):
-    """2D separating-axis test for coplanar triangles (P, Q are (K, 3, 2))."""
+def _coplanar_triangle_overlap(P: np.ndarray, Q: np.ndarray, eps: float = 1e-7) -> np.ndarray:
+    """Test coplanar triangles for overlap with a 2D separating-axis test."""
 
-    def axes(T):
+    def axes(T: np.ndarray) -> np.ndarray:
+        """Return the outward edge normals of each triangle."""
         e = np.roll(T, -1, axis=1) - T
         a = np.stack([-e[..., 1], e[..., 0]], axis=-1)
         norm = np.linalg.norm(a, axis=-1, keepdims=True)
@@ -403,8 +477,12 @@ def _coplanar_triangle_overlap(P, Q, eps=1e-7):
     return ~separated.any(1)
 
 
-def _face_intersections(x, faces, skip_shared_vertex=True) -> IntersectionReport:
-    """Exact triangle-triangle intersections between non-adjacent faces.
+def _face_intersections(
+    x: np.ndarray,
+    faces: Sequence[Sequence[int]],
+    skip_shared_vertex: bool = True,
+) -> IntersectionReport:
+    """Find exact triangle-triangle intersections between non-adjacent faces.
 
     Candidate pairs come from a cKDTree on triangle centroids, then an AABB reject,
     then Moller-Trumbore in both directions with a coplanar fallback.  Faces sharing
@@ -457,7 +535,8 @@ def _face_intersections(x, faces, skip_shared_vertex=True) -> IntersectionReport
                 u /= np.linalg.norm(u)
                 v = np.cross(n, u)
 
-                def project(Q):
+                def project(Q: np.ndarray) -> np.ndarray:
+                    """Project 3D triangle vertices onto the coplanar 2D basis."""
                     return np.stack([Q @ u, Q @ v], axis=-1)
 
                 hits[np.where(remaining)[0][coplanar]] = _coplanar_triangle_overlap(
@@ -486,13 +565,22 @@ class SelfIntersectionDetector:
     def proximity(
         self,
         graph: StitchGraph,
-        x=None,
-        faces=None,
-        thresholds=(0.5, 0.8, 0.95),
+        x: np.ndarray | None = None,
+        faces: FaceSet | Sequence[Sequence[int]] | None = None,
+        thresholds: Sequence[float] = (0.5, 0.8, 0.95),
     ) -> ProximityReport:
-        """Non-adjacent edge pairs closer than each ``threshold``, in graph order.
+        """Measure non-adjacent edge pairs closer than each threshold.
 
         ``x`` defaults to ``graph.positions``.
+
+        Parameters:
+        - graph: The stitch graph to measure.
+        - x: Optional coordinates; defaults to ``graph.positions``.
+        - faces: Optional faces used to exclude face-adjacent edge pairs.
+        - thresholds: Distances at which to count close pairs.
+
+        Returns:
+        - The proximity report.
         """
         if x is None:
             x = graph.positions
@@ -504,15 +592,30 @@ class SelfIntersectionDetector:
             x, graph.edge_array(), thresholds=thresholds, faces=_face_list(faces)
         )
 
-    def face_intersections(self, x, faces, skip_shared_vertex: bool = True) -> IntersectionReport:
+    def face_intersections(
+        self,
+        x: np.ndarray,
+        faces: FaceSet | Sequence[Sequence[int]] | None,
+        skip_shared_vertex: bool = True,
+    ) -> IntersectionReport:
+        """Find triangle-triangle intersections between non-adjacent faces.
+
+        Parameters:
+        - x: ``(n, 3)`` coordinates indexed by node id.
+        - faces: Faces to test, as node-id cycles.
+        - skip_shared_vertex: Skip pairs that share a node.
+
+        Returns:
+        - The intersection report.
+        """
         return _face_intersections(x, _face_list(faces) or [], skip_shared_vertex)
 
 
 # ---------------------------------------------------------------------------
 # normals and curvature
 # ---------------------------------------------------------------------------
-def _face_normals(x, faces):
-    """Newell normals and areas, for non-planar n-gons."""
+def _face_normals(x: np.ndarray, faces: Sequence[Sequence[int]]) -> tuple[np.ndarray, np.ndarray]:
+    """Compute Newell normals and areas for non-planar n-gons."""
     x = np.asarray(x, dtype=float).reshape(-1, 3)
     N = np.zeros((len(faces), 3))
     for fi, f in enumerate(faces):
@@ -528,10 +631,17 @@ def _face_normals(x, faces):
     return N / np.where(norm > 0, norm, 1.0)[:, None], area
 
 
-def _node_normals(x, faces, n, N=None, area=None):
-    """Area-weighted mean of the incident face normals, normalised."""
-    if N is None:
+def _node_normals(
+    x: np.ndarray,
+    faces: Sequence[Sequence[int]],
+    n: int,
+    N: np.ndarray | None = None,
+    area: np.ndarray | None = None,
+) -> np.ndarray:
+    """Compute the area-weighted mean of incident face normals."""
+    if N is None or area is None:
         N, area = _face_normals(x, faces)
+    assert area is not None
     acc = np.zeros((n, 3))
     for fi, f in enumerate(faces):
         w = N[fi] * area[fi]
@@ -541,15 +651,18 @@ def _node_normals(x, faces, n, N=None, area=None):
     return acc / np.where(norm > 0, norm, 1.0)[:, None]
 
 
-def _angles_between(A, B):
+def _angles_between(A: np.ndarray, B: np.ndarray) -> np.ndarray:
+    """Return the angle between each corresponding pair of vectors, in degrees."""
     cos = np.einsum("ij,ij->i", A, B) / np.maximum(
         np.linalg.norm(A, axis=1) * np.linalg.norm(B, axis=1), 1e-300
     )
     return np.degrees(np.arccos(np.clip(cos, -1.0, 1.0)))
 
 
-def _angle_defects(x, faces, n):
-    """Discrete Gaussian curvature ``2*pi - sum(incident face angles)``.
+def _angle_defects(
+    x: np.ndarray, faces: Sequence[Sequence[int]] | np.ndarray, n: int
+) -> np.ndarray:
+    """Compute discrete Gaussian curvature ``2*pi - sum(incident face angles)``.
 
     Summed over all nodes this equals ``2*pi*chi`` (Gauss-Bonnet), but only when
     every face, boundary included, is triangulated.
@@ -567,8 +680,10 @@ def _angle_defects(x, faces, n):
     return 2 * np.pi - total
 
 
-def _pca_normals(graph: nx.Graph, x, ring: int = 1):
-    """Per-node normals from the smallest eigenvector of the 1-ring covariance.
+def _pca_normals(
+    graph: nx.Graph, x: np.ndarray, ring: int = 1
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Compute per-node normals from the 1-ring covariance eigenvectors.
 
     O(n) and needs no face extraction.  Orientations are propagated over a BFS
     spanning tree; the sign ambiguity does not affect the ``|cos|`` statistic.
@@ -614,27 +729,79 @@ class SurfaceMetrics:
     """Normals, bending and curvature.  Pure functions of coordinates and faces."""
 
     @staticmethod
-    def face_normals(x, faces) -> tuple[np.ndarray, np.ndarray]:
+    def face_normals(
+        x: np.ndarray, faces: FaceSet | Sequence[Sequence[int]] | None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Compute Newell normals and areas for the given faces.
+
+        Parameters:
+        - x: ``(n, 3)`` coordinates indexed by node id.
+        - faces: Faces as node-id cycles.
+
+        Returns:
+        - ``(normals, areas)`` for every face.
+        """
         return _face_normals(x, _face_list(faces) or [])
 
     @staticmethod
-    def node_normals(x, faces, n, N=None, area=None) -> np.ndarray:
+    def node_normals(
+        x: np.ndarray,
+        faces: FaceSet | Sequence[Sequence[int]] | None,
+        n: int,
+        N: np.ndarray | None = None,
+        area: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Compute area-weighted normals for every node.
+
+        Parameters:
+        - x: ``(n, 3)`` coordinates indexed by node id.
+        - faces: Faces as node-id cycles.
+        - n: Number of nodes.
+        - N: Optional precomputed face normals.
+        - area: Optional precomputed face areas.
+
+        Returns:
+        - ``(n, 3)`` unit node normals.
+        """
         return _node_normals(x, _face_list(faces) or [], n, N, area)
 
     @staticmethod
-    def angle_defects(x, faces, n) -> np.ndarray:
-        """Discrete Gaussian curvature.  Triangulates internally, so it is safe on
-        faces that are already triangles.
+    def angle_defects(
+        x: np.ndarray, faces: FaceSet | Sequence[Sequence[int]] | None, n: int
+    ) -> np.ndarray:
+        """Compute discrete Gaussian curvature.
+
+        Triangulates internally, so it is safe on faces that are already triangles.
+
+        Parameters:
+        - x: ``(n, 3)`` coordinates indexed by node id.
+        - faces: Faces as node-id cycles.
+        - n: Number of nodes.
+
+        Returns:
+        - ``(n,)`` angle defects in radians.
         """
         tris, _ = _triangulate(_face_list(faces) or [])
         return _angle_defects(x, tris, n)
 
     @staticmethod
-    def normal_field_variation(graph: StitchGraph, x, faces) -> NormalFieldStats:
-        """Discrete bending: normal angle across edge-adjacent faces and nodes.
+    def normal_field_variation(
+        graph: StitchGraph,
+        x: np.ndarray,
+        faces: FaceSet | Sequence[Sequence[int]] | None,
+    ) -> NormalFieldStats:
+        """Measure discrete bending across edge-adjacent faces and nodes.
 
         Compare the tail statistics (``p99``/``max``) across meshes: the mean
         depends on the mesh density.
+
+        Parameters:
+        - graph: The stitch graph whose edges define node adjacency.
+        - x: ``(n, 3)`` coordinates indexed by node id.
+        - faces: Faces as node-id cycles.
+
+        Returns:
+        - Face-angle and node-angle statistics.
         """
         faces = _face_list(faces) or []
         N, area = _face_normals(x, faces)
@@ -657,22 +824,47 @@ class SurfaceMetrics:
         )
 
     @staticmethod
-    def pca_normals(graph: StitchGraph, x, ring: int = 1):
+    def pca_normals(
+        graph: StitchGraph, x: np.ndarray, ring: int = 1
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Compute per-node normals from the smallest covariance eigenvector.
+
+        Parameters:
+        - graph: The stitch graph defining node adjacency.
+        - x: ``(n, 3)`` coordinates indexed by node id.
+        - ring: Neighbourhood radius used for each covariance.
+
+        Returns:
+        - Normals, covariance eigenvalues and a valid-node mask.
+        """
         return _pca_normals(graph.graph, x, ring=ring)
 
     @staticmethod
     def normal_variation(
-        graph: StitchGraph, x, ring: int = 1, thresholds=(20, 30, 45, 60)
+        graph: StitchGraph,
+        x: np.ndarray,
+        ring: int = 1,
+        thresholds: Sequence[float] = (20, 30, 45, 60),
     ) -> NormalVariationStats:
-        """Normal-field variation over edges, via PCA normals.  ``|cos|`` used."""
+        """Measure normal-field variation over edges, using ``|cos|``.
+
+        Parameters:
+        - graph: The stitch graph defining node adjacency.
+        - x: ``(n, 3)`` coordinates indexed by node id.
+        - ring: Neighbourhood radius used for each covariance.
+        - thresholds: Angles, in degrees, at which to report fractions.
+
+        Returns:
+        - Normal variation statistics.
+        """
         n = graph.n
         N, lam, ok = SurfaceMetrics.pca_normals(graph, x, ring=ring)
-        angles = [
+        angle_list = [
             np.degrees(np.arccos(np.clip(abs(np.dot(N[u], N[v])), -1.0, 1.0)))
             for u, v in graph.graph.edges()
             if ok[u] and ok[v]
         ]
-        angles = np.asarray(angles)
+        angles = np.asarray(angle_list)
         non_planarity = np.array(
             [
                 np.sqrt(max(lam[u][0], 0.0) / lam[u].sum()) if ok[u] and lam[u].sum() > 0 else 0.0
@@ -709,7 +901,7 @@ class Certificate:
     max_err: float
     sum_err: float
     min_nonadjacent: float
-    counts: dict
+    counts: dict[float, int]
     face_intersections: int | None = None
     gauss_bonnet_over_2pi: float | None = None
     normal_face_angle: AngleStats | None = None
@@ -720,6 +912,7 @@ class Certificate:
     clean_gap: float = DEFAULT_CLEAN_GAP
 
     def is_clean(self) -> bool:
+        """Return whether the verdict is :data:`Verdict.CLEAN`."""
         return self.verdict is Verdict.CLEAN
 
     def describe(self) -> str:
@@ -765,12 +958,28 @@ class Certificate:
 class Certifier:
     """Measures an embedding: edge exactness, self-intersection, curvature."""
 
-    def __init__(self, config: CertifyConfig | None = None):
+    def __init__(self, config: CertifyConfig | None = None) -> None:
         self.config = config or CertifyConfig()
         self.detector = SelfIntersectionDetector()
 
-    def certify(self, graph: StitchGraph, x=None, faces=None) -> Certificate:
-        """Measure.  Never prints; use :meth:`Certificate.describe` for text."""
+    def certify(
+        self,
+        graph: StitchGraph,
+        x: np.ndarray | None = None,
+        faces: FaceSet | Sequence[Sequence[int]] | None = None,
+    ) -> Certificate:
+        """Measure an embedding and grade it.
+
+        Never prints; use :meth:`Certificate.describe` for text.
+
+        Parameters:
+        - graph: The stitch graph to measure.
+        - x: Optional coordinates; defaults to ``graph.positions``.
+        - faces: Optional faces, instead of extracting them from the graph.
+
+        Returns:
+        - The measured certificate.
+        """
         if x is None:
             x = graph.positions
             if x is None:

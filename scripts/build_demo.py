@@ -14,9 +14,9 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import html
 import json
 from pathlib import Path
+from typing import Any
 
 import crochetsim as cs
 from crochetsim.display import Camera, RenderStyle, Viewer, theme_layout
@@ -49,7 +49,16 @@ STYLESHEET = "demo.css"
 
 
 def _title(key: str) -> str:
-    """A heading for an example key; the section anchor stays the key itself."""
+    """Return a heading for an example key.
+
+    The section anchor stays the key itself.
+
+    Parameters:
+    - key: Catalogue key to turn into a heading.
+
+    Returns:
+    - A capitalised, space-separated heading.
+    """
     return key.replace("-", " ").capitalize()
 
 
@@ -63,15 +72,25 @@ def _escape_json(payload: str) -> str:
     return payload.replace("<", "\\u003c")
 
 
-def _theme(style: RenderStyle) -> dict:
+def _theme(style: RenderStyle) -> dict[str, Any]:
     """``theme_layout`` without the paper colour, so the page background shows."""
     layout = theme_layout(style)
     layout["paper_bgcolor"] = "rgba(0,0,0,0)"
     return layout
 
 
-def build_card(key: str, tries: int, mark_close: float, camera: Camera) -> dict:
-    """Solve one example and collect everything the demo needs to render it."""
+def build_card(key: str, tries: int, mark_close: float, camera: Camera) -> dict[str, Any]:
+    """Solve one example and collect everything the demo needs to render it.
+
+    Parameters:
+    - key: Catalogue key to solve.
+    - tries: Number of solver seeds to try.
+    - mark_close: Distance below which to highlight non-adjacent pairs.
+    - camera: Viewing angles for the figure.
+
+    Returns:
+    - Everything a demo card needs, including its plotly figure.
+    """
     example = cs.examples.by_key(key)
     solution = cs.solve(example.text, tries=tries)
 
@@ -115,19 +134,40 @@ def build_card(key: str, tries: int, mark_close: float, camera: Camera) -> dict:
         ],
     }
 
+
 def solve_cards(
     keys: list[str], tries: int, mark_close: float, camera: Camera | None = None
-) -> list[dict]:
-    """Solve each key in turn, announcing progress."""
+) -> list[dict[str, Any]]:
+    """Solve each key in turn, announcing progress so a slow run is not a mystery.
+
+    Parameters:
+    - keys: Catalogue keys to solve.
+    - tries: Number of solver seeds to try per pattern.
+    - mark_close: Distance below which to highlight non-adjacent pairs.
+    - camera: Optional viewing angles; defaults to :data:`display.Camera.FRONT`.
+
+    Returns:
+    - One card payload per key.
+    """
     camera = camera or Camera()
-    cards = []
+    cards: list[dict[str, Any]] = []
     for key in keys:
         print(f"solving {key} ...", flush=True)
         cards.append(build_card(key, tries, mark_close, camera))
     return cards
 
+
 def resolve_keys(parser: argparse.ArgumentParser, spec: str, known: list[str]) -> list[str]:
-    """Resolve a ``--keys`` value, or exit with a usage error naming the bad keys."""
+    """Resolve a ``--keys`` value, or exit with a usage error naming the bad keys.
+
+    Parameters:
+    - parser: Parser used to report a usage error.
+    - spec: ``"all"``, ``"default"`` or a comma-separated key list.
+    - known: Example keys available in the catalogue.
+
+    Returns:
+    - The resolved, validated keys.
+    """
     if spec == "all":
         keys = list(known)
     elif spec == "default":
@@ -174,7 +214,7 @@ def _stats_table(stats: list[tuple[str, str]]) -> str:
     return f"| {header} |\n| {rule} |\n| {values} |"
 
 
-def _reproduce(card: dict) -> str:
+def _reproduce(card: dict[str, Any]) -> str:
     """The snippet that regenerates this card, so a reader can check the numbers."""
     key = card["key"]
     return "\n".join(
@@ -190,7 +230,7 @@ def _reproduce(card: dict) -> str:
     )
 
 
-def _card_markdown(card: dict, viewport: int) -> str:
+def _card_markdown(card: dict[str, Any], viewport: int) -> str:
     key = card["key"]
     pattern = "\n".join(f"    {line}" for line in card["pattern"].splitlines() if line.strip())
     verdict = [f'!!! {card["kind"]} "{card["verdict"]}"']
@@ -220,8 +260,19 @@ def _card_markdown(card: dict, viewport: int) -> str:
     )
 
 
-def render_markdown(cards: list[dict], mark_close: float, viewport: int) -> str:
-    """The page body.  Everything here is a construct the theme already styles."""
+def render_markdown(cards: list[dict[str, Any]], mark_close: float, viewport: int) -> str:
+    """Render the page body from solved cards.
+
+    Everything here is a construct the theme already styles.
+
+    Parameters:
+    - cards: Solved example payloads.
+    - mark_close: Distance labelled in the page introduction.
+    - viewport: Height in pixels of each interactive model.
+
+    Returns:
+    - The Markdown page body.
+    """
     from plotly.offline import get_plotlyjs_version
 
     body = "\n".join(_card_markdown(card, viewport) for card in cards)
@@ -241,11 +292,17 @@ def render_markdown(cards: list[dict], mark_close: float, viewport: int) -> str:
     )
 
 
-def render_figures_js(cards: list[dict]) -> str:
-    """Every figure, plus one colour overlay per scheme, as a single asset.
+def render_figures_js(cards: list[dict[str, Any]]) -> str:
+    """Render every figure plus one colour overlay per scheme as one asset.
 
     Only the colours differ between schemes, so shipping the traces once and
     overlaying a small theme keeps the page from doubling in size.
+
+    Parameters:
+    - cards: Solved example payloads.
+
+    Returns:
+    - The generated JavaScript asset.
     """
     payload = {
         "figures": {card["key"]: json.loads(card["figure"].to_json()) for card in cards},
@@ -257,8 +314,20 @@ def render_figures_js(cards: list[dict]) -> str:
     return "window.crochetsim = " + json.dumps(payload, separators=(",", ":")) + ";\n"
 
 
-def write_page(cards: list[dict], out_dir: Path, mark_close: float, viewport: int) -> list[Path]:
-    """Write the Markdown page plus the assets it loads."""
+def write_page(
+    cards: list[dict[str, Any]], out_dir: Path, mark_close: float, viewport: int
+) -> list[Path]:
+    """Write the Markdown page and assets it loads.
+
+    Parameters:
+    - cards: Solved example payloads.
+    - out_dir: Directory that receives the page and its assets.
+    - mark_close: Distance labelled in the page introduction.
+    - viewport: Height in pixels of each interactive model.
+
+    Returns:
+    - The paths written.
+    """
     for name in (LOADER, STYLESHEET):
         sibling = out_dir / name
         if not sibling.exists():
@@ -280,6 +349,14 @@ def write_page(cards: list[dict], out_dir: Path, mark_close: float, viewport: in
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Generate the MkDocs demo page and its assets.
+
+    Parameters:
+    - argv: Optional command-line arguments; defaults to ``sys.argv``.
+
+    Returns:
+    - Process exit code.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "-o",

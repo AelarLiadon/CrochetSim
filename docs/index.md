@@ -27,7 +27,7 @@ solution.show()                        # pannable, zoomable model in a browser
 ```
 
 `solve` validates the pattern, embeds it, certifies the result and assigns the
-coordinates to `solution.graph`. 
+coordinates to `solution.graph`.
 Each try is a full solve, so use `tries=1` for the fast single-shot path;
 the default tries several seeds and keeps the cleanest embedding.
 
@@ -40,7 +40,7 @@ Red edges mark non-adjacent stitch pairs that come closer than 0.8, and as such
 can't cleanly embed.
 
 
-<!-- 
+<!--
 ## Where to go next
 
 - [The solver](explanation/solver.md) - how unit-edge embedding works, and why the
