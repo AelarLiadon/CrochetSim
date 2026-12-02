@@ -4,19 +4,27 @@ Matplotlib PNGs, an interactive matplotlib window, a self-contained plotly HTML
 model and the face-coloured view.
 """
 
+from __future__ import annotations
+
 import math
 import os
 import tempfile
 from abc import ABC, abstractmethod
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
 from ._errors import MissingDependencyError, MissingPositionsError
 from .pattern import StitchGraph
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
+
+    from .metrics import FaceSet, ProximityReport, SelfIntersectionDetector
 
 __all__ = [
     "Camera",
@@ -56,8 +64,18 @@ class Camera:
     elev: float = 22.0
     azim: float = 30.0
 
-    def eye(self, distance: float = 2.2) -> dict:
-        """Unit-sphere eye position, for plotly's ``scene.camera``."""
+    FRONT: ClassVar[Camera]
+    SIDE: ClassVar[Camera]
+
+    def eye(self, distance: float = 2.2) -> dict[str, float]:
+        """Return the unit-sphere eye position for plotly's ``scene.camera``.
+
+        Parameters:
+        - distance: Distance of the camera from the origin.
+
+        Returns:
+        - Plotly camera coordinates.
+        """
         el, az = math.radians(self.elev), math.radians(self.azim)
         return {
             "x": distance * math.cos(el) * math.cos(az),
@@ -80,7 +98,7 @@ class RenderStyle:
     what :data:`RenderStyle.LIGHT` and :data:`RenderStyle.DARK` are for.
     """
 
-    figsize: tuple = (6.2, 6.2)
+    figsize: tuple[float, float] = (6.2, 6.2)
     linewidth: float = 0.6
     dpi: int = 110
     node_size: float = 2.4
@@ -92,6 +110,9 @@ class RenderStyle:
     axis_grid: str = "#2a2f38"
     font_color: str = "#c9d1d9"
     legend_background: str = "rgba(0,0,0,0.5)"
+
+    DARK: ClassVar[RenderStyle]
+    LIGHT: ClassVar[RenderStyle]
 
 
 # Filled in below the class body, like Camera.FRONT and Camera.SIDE.
@@ -105,7 +126,7 @@ RenderStyle.LIGHT = RenderStyle(
 )
 
 
-def _theme_axis(style: RenderStyle) -> dict:
+def _theme_axis(style: RenderStyle) -> dict[str, Any]:
     """The plotly scene is styled axis by axis, so each axis needs its own copy."""
     return {
         "showbackground": True,
@@ -117,14 +138,19 @@ def _theme_axis(style: RenderStyle) -> dict:
     }
 
 
-def theme_layout(style: RenderStyle) -> dict:
-    """The colour-carrying part of a plotly layout, nested for ``update_layout``.
+def theme_layout(style: RenderStyle) -> dict[str, Any]:
+    """Return the colour-carrying part of a plotly layout.
 
-    Hand this to :meth:`plotly.graph_objects.Figure.update_layout` to recolour a
-    figure that already exists, which restyles a model without rebuilding its
-    traces::
+    The result is nested for :meth:`plotly.graph_objects.Figure.update_layout`, so
+    it can recolour a figure without rebuilding its traces::
 
         figure.update_layout(theme_layout(RenderStyle.LIGHT))
+
+    Parameters:
+    - style: Colour scheme to apply.
+
+    Returns:
+    - A plotly layout mapping.
     """
     return {
         "paper_bgcolor": style.background,
@@ -146,19 +172,32 @@ class OverlapHighlight:
     edge_indices: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int64))
 
     def active(self) -> bool:
+        """Return whether any edge is highlighted."""
         return int(np.size(self.edge_indices)) > 0
 
     @property
     def count(self) -> int:
+        """Number of highlighted edges."""
         return int(np.size(self.edge_indices))
 
     @classmethod
-    def empty(cls) -> "OverlapHighlight":
+    def empty(cls) -> OverlapHighlight:
+        """Return a highlight with no edges."""
         return cls(0.0, np.zeros(0, dtype=np.int64))
 
     @classmethod
-    def from_report(cls, report, threshold: float | None = None) -> "OverlapHighlight":
-        """Build from a ``metrics.ProximityReport``, using its ``close_pairs``."""
+    def from_report(
+        cls, report: ProximityReport, threshold: float | None = None
+    ) -> OverlapHighlight:
+        """Build from a ``metrics.ProximityReport``, using its ``close_pairs``.
+
+        Parameters:
+        - report: Proximity measurement to highlight.
+        - threshold: Distance label; defaults to the report's smallest threshold.
+
+        Returns:
+        - The corresponding overlap highlight.
+        """
         pairs = np.asarray(getattr(report, "close_pairs", []), dtype=np.int64)
         pairs = pairs.reshape(-1, 2)
         edges = np.unique(pairs.ravel()) if pairs.size else np.zeros(0, dtype=np.int64)
@@ -168,6 +207,7 @@ class OverlapHighlight:
         return cls(float(threshold), edges.astype(np.int64))
 
     def describe(self) -> str:
+        """Render the highlight as text."""
         if not self.active():
             return "no overlaps highlighted"
         return f"{self.count} edges closer than {self.threshold:g} to a non-adjacent edge"
@@ -185,12 +225,25 @@ class SceneModel:
 
     @classmethod
     def from_graph(
-        cls, graph: StitchGraph, x=None, highlight=None, title: str = ""
-    ) -> "SceneModel":
+        cls,
+        graph: StitchGraph,
+        x: np.ndarray | None = None,
+        highlight: OverlapHighlight | None = None,
+        title: str = "",
+    ) -> SceneModel:
         """Read coordinates and edges off a :class:`pattern.StitchGraph`.
 
         Coordinates come from ``graph.positions``, indexed by node id, and must
         already be set.  ``node_rows`` defaults to ``graph.rows``.
+
+        Parameters:
+        - graph: The positioned stitch graph.
+        - x: Optional coordinates; defaults to ``graph.positions``.
+        - highlight: Optional overlap highlight to draw.
+        - title: Figure title.
+
+        Returns:
+        - The scene model.
         """
         if x is None:
             x = graph.positions
@@ -201,28 +254,36 @@ class SceneModel:
                     "graph.positions = result.x"
                 )
         x = np.asarray(x, dtype=float).reshape(graph.n, 3)
-        rows = np.asarray(graph.rows, dtype=np.int64)
-        if rows.shape != (graph.n,):
-            rows = None
-        return cls(x, graph.edge_array(), rows, highlight, title)
+        row_array = np.asarray(graph.rows, dtype=np.int64)
+        node_rows: np.ndarray | None = row_array if row_array.shape == (graph.n,) else None
+        return cls(x, graph.edge_array(), node_rows, highlight, title)
 
     @property
     def n(self) -> int:
+        """Number of nodes in the scene."""
         return len(self.x)
 
     @property
     def m(self) -> int:
+        """Number of edges in the scene."""
         return len(self.edges)
 
     @property
     def radius(self) -> np.ndarray:
+        """Distance of every node from the scene centroid."""
         return np.linalg.norm(self.x - self.x.mean(0), axis=1)
 
-    def segments(self, pairs=None) -> np.ndarray:
-        """``(k, 2)`` node pairs -> one ``(3k, 3)`` array with NaN separators.
+    def segments(self, pairs: np.ndarray | None = None) -> np.ndarray:
+        """Convert node pairs to one ``(3k, 3)`` array with NaN separators.
 
         A 3D line trace draws one polyline, so ``m`` disjoint segments become a single
         trace with NaNs interleaved.
+
+        Parameters:
+        - pairs: Optional ``(k, 2)`` node pairs; defaults to every scene edge.
+
+        Returns:
+        - The interleaved segment coordinates.
         """
         pairs = self.edges if pairs is None else np.asarray(pairs, dtype=np.int64)
         pairs = pairs.reshape(-1, 2)
@@ -260,11 +321,19 @@ class MatplotlibBackend:
     open figures.
     """
 
-    GUI_BACKENDS: ClassVar[tuple] = ("TkAgg", "QtAgg", "Qt5Agg", "WXAgg", "MacOSX")
+    GUI_BACKENDS: ClassVar[tuple[str, ...]] = ("TkAgg", "QtAgg", "Qt5Agg", "WXAgg", "MacOSX")
 
     @staticmethod
     @contextmanager
-    def activate(interactive: bool = False):
+    def activate(interactive: bool = False) -> Iterator[None]:
+        """Select a suitable backend for the duration of the context.
+
+        Parameters:
+        - interactive: Require a GUI backend instead of the headless one.
+
+        Yields:
+        - Nothing, while the selected backend is active.
+        """
         import matplotlib
 
         previous = matplotlib.get_backend()
@@ -313,6 +382,7 @@ class MatplotlibBackend:
 
     @staticmethod
     def available() -> str:
+        """Return the active matplotlib backend name."""
         import matplotlib
 
         return matplotlib.get_backend()
@@ -325,8 +395,12 @@ class EqualAxes:
     """Make a 3D box cubic, so spheres look spherical."""
 
     @staticmethod
-    def format(ax) -> None:
-        """Grid off, tick labels off, xyz axis labels on."""
+    def format(ax: Any) -> None:
+        """Turn the grid off, hide tick labels and label the xyz axes.
+
+        Parameters:
+        - ax: Matplotlib 3D axes to format.
+        """
         ax.grid(False)
         for dim in (ax.xaxis, ax.yaxis, ax.zaxis):
             dim.set_ticks([])
@@ -335,8 +409,13 @@ class EqualAxes:
         ax.set_zlabel("z")
 
     @staticmethod
-    def apply(ax, x=None) -> None:
-        """Set cube-equal limits, around ``x`` or around the current limits."""
+    def apply(ax: Any, x: np.ndarray | None = None) -> None:
+        """Set cube-equal limits, around ``x`` or around the current limits.
+
+        Parameters:
+        - ax: Matplotlib 3D axes to resize.
+        - x: Optional coordinates used to centre and size the box.
+        """
         setters = (ax.set_xlim3d, ax.set_ylim3d, ax.set_zlim3d)
         if x is not None:
             x = np.asarray(x, dtype=float).reshape(-1, 3)
@@ -360,18 +439,29 @@ class Renderer(ABC):
     """Base class for the three output backends.
 
     ``render`` returns the path written, or None when it only opened a window.
-    Only :class:`WindowRenderer` takes ``path`` as optional; the file-writing
-    backends require it, so no library call can write into the caller's directory.
+    The file-writing backends reject a missing ``path``, so no library call can
+    write into the caller's directory.
     """
 
     @abstractmethod
     def render(
         self,
         scene: SceneModel,
-        path=None,
+        path: str | Path | None = None,
         style: RenderStyle | None = None,
         camera: Camera | None = None,
-    ):
+    ) -> Path | None:
+        """Write the scene, or open it in a window.
+
+        Parameters:
+        - scene: Coordinates, edges and highlight to draw.
+        - path: Destination path, when the renderer writes a file.
+        - style: Optional colour scheme.
+        - camera: Optional viewing angles.
+
+        Returns:
+        - The path written, or None when only a window was opened.
+        """
         raise NotImplementedError
 
 
@@ -382,8 +472,26 @@ class PngRenderer(Renderer):
     is safe headless.
     """
 
-    def render(self, scene: SceneModel, path, style=None, camera=None) -> Path:
-        """Write a PNG to ``path``, creating parent directories as needed."""
+    def render(
+        self,
+        scene: SceneModel,
+        path: str | Path | None = None,
+        style: RenderStyle | None = None,
+        camera: Camera | None = None,
+    ) -> Path:
+        """Write a PNG to ``path``, creating parent directories as needed.
+
+        Parameters:
+        - scene: Coordinates, edges and highlight to draw.
+        - path: Destination image path.
+        - style: Optional colour scheme.
+        - camera: Optional viewing angles.
+
+        Returns:
+        - The path written.
+        """
+        if path is None:
+            raise ValueError("PngRenderer requires a destination path")
         style = style or RenderStyle()
         camera = camera or Camera()
         path = Path(path)
@@ -394,7 +502,22 @@ class PngRenderer(Renderer):
             fig.clear()
         return path
 
-    def figure(self, scene: SceneModel, style=None, camera=None):
+    def figure(
+        self,
+        scene: SceneModel,
+        style: RenderStyle | None = None,
+        camera: Camera | None = None,
+    ) -> Figure:
+        """Build the matplotlib figure for ``scene`` without saving it.
+
+        Parameters:
+        - scene: Coordinates, edges and highlight to draw.
+        - style: Optional colour scheme.
+        - camera: Optional viewing angles.
+
+        Returns:
+        - The matplotlib figure.
+        """
         import matplotlib
         from matplotlib.figure import Figure
         from mpl_toolkits.mplot3d import Axes3D  # noqa: F401  (registers "3d")
@@ -442,7 +565,24 @@ class WindowRenderer(Renderer):
     Needs a real GUI backend; under Agg the window cannot be interacted with.
     """
 
-    def render(self, scene: SceneModel, path=None, style=None, camera=None):
+    def render(
+        self,
+        scene: SceneModel,
+        path: str | Path | None = None,
+        style: RenderStyle | None = None,
+        camera: Camera | None = None,
+    ) -> Path | None:
+        """Show an interactive window, optionally saving a PNG first.
+
+        Parameters:
+        - scene: Coordinates, edges and highlight to draw.
+        - path: Optional PNG path to write before showing.
+        - style: Optional colour scheme.
+        - camera: Optional viewing angles.
+
+        Returns:
+        - The path written, or None when no path was given.
+        """
         style = style or RenderStyle()
         camera = camera or Camera()
         with MatplotlibBackend.activate(interactive=True):
@@ -457,6 +597,7 @@ class WindowRenderer(Renderer):
                     [scene.x[scene.edges[:, 0]], scene.x[scene.edges[:, 1]]], axis=1
                 )
                 mask = scene.highlight_mask()
+                widths: Any
                 if mask.any():
                     colours = np.where(
                         mask[:, None],
@@ -467,7 +608,10 @@ class WindowRenderer(Renderer):
                 else:
                     depth = segments[:, :, 2].mean(1)
                     depth = (depth - depth.min()) / max(np.ptp(depth), 1e-9)
-                    colours, widths = plt.cm.viridis(0.1 + 0.9 * depth), style.linewidth
+                    colours, widths = (
+                        plt.get_cmap(style.cmap)(0.1 + 0.9 * depth),
+                        style.linewidth,
+                    )
                 ax.add_collection3d(Line3DCollection(segments, colors=colours, linewidths=widths))
             ax.scatter(
                 scene.x[:, 0], scene.x[:, 1], scene.x[:, 2], s=4, c=scene.x[:, 2], cmap=style.cmap
@@ -495,20 +639,34 @@ class HtmlRenderer(Renderer):
     access.
     """
 
-    def __init__(self, width: int = 1000, height: int = 820):
+    def __init__(self, width: int = 1000, height: int = 820) -> None:
         self.width = width
         self.height = height
 
     def render(
         self,
         scene: SceneModel,
-        path,
-        style=None,
-        camera=None,
+        path: str | Path | None = None,
+        style: RenderStyle | None = None,
+        camera: Camera | None = None,
         offline: bool = True,
         open_browser: bool = False,
     ) -> Path:
-        """Write the HTML to ``path``, creating parent directories as needed."""
+        """Write the HTML to ``path``, creating parent directories as needed.
+
+        Parameters:
+        - scene: Coordinates, edges and highlight to draw.
+        - path: Destination HTML path.
+        - style: Optional colour scheme.
+        - camera: Optional viewing angles.
+        - offline: Inline plotly.js instead of loading it from a CDN.
+        - open_browser: Open the finished page in the default browser.
+
+        Returns:
+        - The path written.
+        """
+        if path is None:
+            raise ValueError("HtmlRenderer requires a destination path")
         fig = self.figure(scene, style, camera)
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -529,7 +687,22 @@ class HtmlRenderer(Renderer):
             webbrowser.open(path.resolve().as_uri())
         return path
 
-    def figure(self, scene: SceneModel, style=None, camera=None):
+    def figure(
+        self,
+        scene: SceneModel,
+        style: RenderStyle | None = None,
+        camera: Camera | None = None,
+    ) -> Any:
+        """Build the plotly figure for ``scene`` without writing it.
+
+        Parameters:
+        - scene: Coordinates, edges and highlight to draw.
+        - style: Optional colour scheme.
+        - camera: Optional viewing angles.
+
+        Returns:
+        - The plotly figure.
+        """
         import plotly.graph_objects as go
 
         style = style or RenderStyle()
@@ -625,12 +798,32 @@ class FaceRenderer:
     """
 
     def draw(
-        self, graph: StitchGraph, faces, camera=None, max_size: int = 8, title: str = ""
+        self,
+        graph: StitchGraph,
+        faces: FaceSet | Sequence[Sequence[int]] | None,
+        camera: Camera | None = None,
+        max_size: int = 8,
+        title: str = "",
     ) -> int:
+        """Show the coloured faces in an interactive window.
+
+        Parameters:
+        - graph: The positioned stitch graph.
+        - faces: A :class:`metrics.FaceSet` or a sequence of face cycles.
+        - camera: Optional viewing angles.
+        - max_size: Largest face, in nodes, to draw.
+        - title: Figure title.
+
+        Returns:
+        - Number of faces drawn.
+        """
         x = graph.positions
         if x is None:
             raise MissingPositionsError("graph has no positions; solve it before drawing faces")
-        face_list = list(getattr(faces, "faces", faces))
+        face_source: Any = getattr(faces, "faces", None) or faces
+        if face_source is None:
+            raise ValueError("faces are required to draw a face view")
+        face_list = [list(f) for f in face_source]
         face_list = [f for f in face_list if 3 <= len(f) <= max_size]
         if not face_list:
             raise ValueError(f"no faces with 3..{max_size} nodes to draw")
@@ -645,7 +838,7 @@ class FaceRenderer:
 
             fig = plt.figure()
             ax = fig.add_subplot(projection="3d")
-            colours = plt.cm.viridis(plt.Normalize(heights.min(), heights.max())(heights))
+            colours = plt.get_cmap("viridis")(plt.Normalize(heights.min(), heights.max())(heights))
             ax.add_collection(Poly3DCollection(polys, facecolors=colours, edgecolor="black"))
             EqualAxes.apply(ax, x)
             ax.view_init(elev=camera.elev, azim=camera.azim)
@@ -662,14 +855,21 @@ class FaceRenderer:
 class Viewer:
     """Coordinates, the overlap measurement and the renderers, in one place."""
 
-    def __init__(self, detector=None, png=None, html=None, window=None):
-        self._detector = detector
+    def __init__(
+        self,
+        detector: SelfIntersectionDetector | None = None,
+        png: PngRenderer | None = None,
+        html: HtmlRenderer | None = None,
+        window: WindowRenderer | None = None,
+    ) -> None:
+        self._detector: SelfIntersectionDetector | None = detector
         self.png = png or PngRenderer()
         self.html = html or HtmlRenderer()
         self.window = window or WindowRenderer()
 
     # -- measurement -------------------------------------------------------
-    def detector(self):
+    def detector(self) -> SelfIntersectionDetector:
+        """Return the lazily created self-intersection detector."""
         if self._detector is None:
             from .metrics import SelfIntersectionDetector
 
@@ -677,10 +877,19 @@ class Viewer:
         return self._detector
 
     def highlight(
-        self, graph: StitchGraph, x=None, mark_close: float = 0.0
+        self, graph: StitchGraph, x: np.ndarray | None = None, mark_close: float = 0.0
     ) -> OverlapHighlight | None:
-        """Edges taking part in a non-adjacent pair closer than ``mark_close``,
-        or None when ``mark_close`` is 0.
+        """Return edges taking part in a non-adjacent pair closer than ``mark_close``.
+
+        Returns None when ``mark_close`` is 0.
+
+        Parameters:
+        - graph: The stitch graph to measure.
+        - x: Optional coordinates; defaults to ``graph.positions``.
+        - mark_close: Distance below which to flag a pair.
+
+        Returns:
+        - The overlap highlight, or None when highlighting is disabled.
         """
         if mark_close <= 0:
             return None
@@ -689,6 +898,16 @@ class Viewer:
         return OverlapHighlight.from_report(report, mark_close)
 
     def scene(self, graph: StitchGraph, mark_close: float = 0.0, title: str = "") -> SceneModel:
+        """Build the drawable scene for a positioned graph.
+
+        Parameters:
+        - graph: The positioned stitch graph.
+        - mark_close: Distance below which to highlight non-adjacent pairs.
+        - title: Figure title.
+
+        Returns:
+        - The scene model.
+        """
         x = graph.positions
         if x is None:
             raise MissingPositionsError(
@@ -710,12 +929,25 @@ class Viewer:
     def save_png(
         self,
         graph: StitchGraph,
-        path,
-        camera=None,
+        path: str | Path,
+        camera: Camera | None = None,
         mark_close: float = 0.0,
         title: str = "",
-        style=None,
+        style: RenderStyle | None = None,
     ) -> Path:
+        """Write a PNG of ``graph`` and return its path.
+
+        Parameters:
+        - graph: The positioned stitch graph.
+        - path: Destination image path.
+        - camera: Optional viewing angles.
+        - mark_close: Distance below which to highlight non-adjacent pairs.
+        - title: Figure title.
+        - style: Optional colour scheme.
+
+        Returns:
+        - The path written.
+        """
         scene = self.scene(graph, mark_close, title)
         try:
             return self.png.render(scene, path, style, camera)
@@ -725,12 +957,25 @@ class Viewer:
     def save_html(
         self,
         graph: StitchGraph,
-        path,
-        camera=None,
+        path: str | Path,
+        camera: Camera | None = None,
         mark_close: float = 0.0,
         title: str = "",
         open_browser: bool = False,
     ) -> Path:
+        """Write a self-contained HTML model of ``graph`` and return its path.
+
+        Parameters:
+        - graph: The positioned stitch graph.
+        - path: Destination HTML path.
+        - camera: Optional viewing angles.
+        - mark_close: Distance below which to highlight non-adjacent pairs.
+        - title: Figure title.
+        - open_browser: Open the finished page in the default browser.
+
+        Returns:
+        - The path written.
+        """
         scene = self.scene(graph, mark_close, title)
         try:
             return self.html.render(scene, path, None, camera, open_browser=open_browser)
@@ -738,11 +983,26 @@ class Viewer:
             raise self._missing_view(exc) from exc
 
     def show(
-        self, graph: StitchGraph, camera=None, mark_close: float = 0.0, title: str = "", path=None
-    ):
+        self,
+        graph: StitchGraph,
+        camera: Camera | None = None,
+        mark_close: float = 0.0,
+        title: str = "",
+        path: str | Path | None = None,
+    ) -> Path | None:
         """Open a pannable model in a browser, or a matplotlib window as fallback.
 
         Writes the standalone HTML and opens its file URI.
+
+        Parameters:
+        - graph: The positioned stitch graph.
+        - camera: Optional viewing angles.
+        - mark_close: Distance below which to highlight non-adjacent pairs.
+        - title: Figure title.
+        - path: Optional HTML path; a temporary file is used by default.
+
+        Returns:
+        - The HTML path, or None when only a window was opened.
         """
         scene = self.scene(graph, mark_close, title)
         try:

@@ -5,14 +5,20 @@ reachable through the submodules, for callers who want to drive the pieces
 themselves.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .embedding import EmbeddingOptimiser, EmbeddingResult, SolverConfig, UnitEdgeSolver
 from .metrics import Certificate, Certifier
 from .pattern import Pattern, StitchGraph
+
+if TYPE_CHECKING:
+    from .display import Camera
 
 __all__ = ["Solution", "certify", "solve"]
 
@@ -35,26 +41,48 @@ class Solution:
 
     @property
     def x(self) -> np.ndarray:
-        """``(n, 3)`` coordinates indexed by node id."""
-        return self.graph.positions
+        """Return ``(n, 3)`` coordinates indexed by node id."""
+        positions = self.graph.positions
+        if positions is None:
+            raise ValueError("solution graph has no positions")
+        return positions
 
     @property
     def is_clean(self) -> bool:
+        """Whether the certificate grades this embedding clean."""
         return self.certificate.is_clean()
 
     @property
     def rows(self) -> int:
+        """Number of pattern rows."""
         return self.pattern.row_count
 
     def describe(self) -> str:
+        """Render the embedding and certificate as text."""
         name = self.pattern.name or "pattern"
         return f"{name}: {self.result.describe()}\n{self.certificate.describe()}"
 
     # -- presentation ------------------------------------------------------
     # Imported inside the methods, so importing crochetsim never imports
     # matplotlib or plotly.
-    def save_png(self, path, camera=None, mark_close: float = 0.0, title: str = "") -> Path:
-        """Write a PNG of this solution and remember it in :attr:`artifacts`."""
+    def save_png(
+        self,
+        path: str | Path,
+        camera: Camera | None = None,
+        mark_close: float = 0.0,
+        title: str = "",
+    ) -> Path:
+        """Write a PNG of this solution and remember it in :attr:`artifacts`.
+
+        Parameters:
+        - path: Destination image path.
+        - camera: Viewing angles; defaults to :data:`display.Camera.FRONT`.
+        - mark_close: Highlight non-adjacent edges closer than this; 0 disables.
+        - title: Figure title.
+
+        Returns:
+        - The path written.
+        """
         from .display import Viewer
 
         out = Viewer().save_png(self.graph, path, camera, mark_close, title)
@@ -63,21 +91,50 @@ class Solution:
 
     def save_html(
         self,
-        path,
-        camera=None,
+        path: str | Path,
+        camera: Camera | None = None,
         mark_close: float = 0.0,
         title: str = "",
         open_browser: bool = False,
     ) -> Path:
-        """Write the self-contained HTML model of this solution."""
+        """Write the self-contained HTML model of this solution.
+
+        Parameters:
+        - path: Destination HTML path.
+        - camera: Viewing angles; defaults to :data:`display.Camera.FRONT`.
+        - mark_close: Highlight non-adjacent edges closer than this; 0 disables.
+        - title: Figure title.
+        - open_browser: Open the finished page in the default browser.
+
+        Returns:
+        - The path written.
+        """
         from .display import Viewer
 
         out = Viewer().save_html(self.graph, path, camera, mark_close, title, open_browser)
         self.artifacts.append(out)
         return out
 
-    def show(self, camera=None, mark_close: float = 0.0, title: str = "", path=None):
-        """Open the model: a browser by default, a matplotlib window as fallback."""
+    def show(
+        self,
+        camera: Camera | None = None,
+        mark_close: float = 0.0,
+        title: str = "",
+        path: str | Path | None = None,
+    ) -> Path | None:
+        """Open the model.
+
+        Uses a browser by default and falls back to a matplotlib window.
+
+        Parameters:
+        - camera: Viewing angles; defaults to :data:`display.Camera.FRONT`.
+        - mark_close: Highlight non-adjacent edges closer than this; 0 disables.
+        - title: Figure title.
+        - path: Optional HTML path; a temporary file is used by default.
+
+        Returns:
+        - The HTML path, or None when only a window was opened.
+        """
         from .display import Viewer
 
         return Viewer().show(self.graph, camera, mark_close, title, path)
@@ -92,18 +149,17 @@ def solve(
 ) -> Solution:
     """Validate, embed and certify a pattern.
 
-    Args:
-        pattern: Pattern text, or an already-parsed
-            :class:`~crochetsim.pattern.Pattern`.  Invalid patterns are refused
-            before any solving happens.
-        config: Solver knobs.
-        optimiser: Multi-seed strategy; wins over ``config`` and ``seed``.
-        seed: Overrides ``config.seed``, and is the first of the ``tries`` seeds.
-        tries: How many seeds to try, keeping the cleanest embedding.  Each try is
-            a full solve, so ``tries=1`` is the fast, single-shot path.
+    Parameters:
+    - pattern: Pattern text, or an already-parsed
+      :class:`~crochetsim.pattern.Pattern`. Invalid patterns are refused before solving happens.
+    - config: Solver options.
+    - optimiser: Multi-seed embedding optimiser. Overrides ``config`` and ``seed``.
+    - seed: Overrides ``config.seed``, and sets the first seed of ``tries``.
+    - tries: How many seeds to try, keeping the cleanest embedding. Each try is a
+      full solve.
 
     Returns:
-        A :class:`Solution` with positions assigned to ``solution.graph``.
+    - A :class:`Solution` with positions assigned to ``solution.graph``.
     """
     if isinstance(pattern, str):
         pattern = Pattern.from_text(pattern)
@@ -130,6 +186,19 @@ def solve(
     )
 
 
-def certify(graph: StitchGraph, x=None, certifier: Certifier | None = None) -> Certificate:
-    """Measure an embedding that has already been solved, without re-solving it."""
+def certify(
+    graph: StitchGraph,
+    x: np.ndarray | None = None,
+    certifier: Certifier | None = None,
+) -> Certificate:
+    """Measure an embedding that has already been solved, without re-solving it.
+
+    Parameters:
+    - graph: The stitch graph to measure.
+    - x: ``(n, 3)`` coordinates; defaults to ``graph.positions``.
+    - certifier: Custom certifier; a default :class:`Certifier` is used otherwise.
+
+    Returns:
+    - The measured certificate.
+    """
     return (certifier or Certifier()).certify(graph, x)

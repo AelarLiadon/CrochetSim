@@ -18,7 +18,7 @@ __all__ = [
     "tube",
 ]
 
-strPattern = """
+VOLUME_PATTERN = """
 Row   0 [ 10 st]:  10 sc
 Row   1 [ 15 st]:  inc, 1, inc, 1, inc, 1, inc, 1, inc, 1
 Row   2 [ 19 st]:  2, inc, 3, inc, 3, inc, 3, inc
@@ -73,7 +73,7 @@ Row  50 [  1 st]:  dec
 Row  51 [  1 st]:  1
 """
 
-lathe2 = """
+LATHE_PATTERN = """
 Row   0 [  7 st]: 7 sc
 Row   1 [ 14 st]: inc, inc, inc, inc, inc, inc, inc
 Row   2 [ 20 st]:  1, inc, 2, inc, 1, inc, 1, inc, 2, inc, 1, inc
@@ -113,7 +113,7 @@ Row  35 [  3 st]:  dec2, dec2, dec2
 Row  36 [  1 st]:  dec2
 """
 
-spherePattern = """
+SPHERE_PATTERN = """
 Row   0 [  5 st]:  5 sc
 Row   1 [ 11 st]:  2 inc, inc2, 2 inc
 Row   2 [ 16 st]:  inc, 2 sc, inc, 1 sc, inc, 1 sc, inc, 1 sc, inc, 1 sc
@@ -131,7 +131,7 @@ Row  13 [ 11 st]:  dec, 1 sc, dec, 2 sc, dec, 1 sc, dec, 1 sc, dec, 1 sc
 Row  14 [  5 st]:  dec, dec, dec2, dec, dec
 """
 
-smallSphere = """
+SMALL_SPHERE_PATTERN = """
 Row   0 [  5 st]:  5 sc
 Row   1 [ 10 st]:  5 inc
 Row   2 [ 14 st]:  inc, 2 sc, inc, 1 sc, inc, 2 sc, inc, 1 sc
@@ -141,7 +141,7 @@ Row   5 [ 10 st]:  dec, 1 sc, dec, 2 sc, dec, 1 sc, dec, 2 sc
 Row   6 [  5 st]:  dec, dec, dec, dec, dec
 """
 
-testPattern = """
+DOUBLING_CONE_PATTERN = """
 Row   0 [  5 st]:  5 sc
 Row   1 [ 10 st]:  5 inc
 Row   2 [ 16 st]:  10 inc
@@ -156,41 +156,53 @@ Row   4 [ 21 st]:  160 inc
 def hyperbolic(n_rows: int = 11, start: int = 20, step: int = 4) -> str:
     """Generate a hyperbolic crochet pattern.
 
-    Args:
-        n_rows: Number of rows.
-        start: Stitches in the first row.
-        step: Stitches between increases, so ``step=4`` means "inc every 4
-            stitches", a 25% increase per row.
+    Parameters:
+    - n_rows: Number of rows.
+    - start: Stitches in the first row.
+    - step: Stitches between increases, so ``step=4`` means "inc every 4
+      stitches", a 25% increase per row.
+
+    Returns:
+    - The generated pattern text.
     """
     rows = [f"Row   0 [{start:3d} st]:  {start} sc"]
-    L = start
-    for r in range(1, n_rows):
-        groups = L // step
-        parts = []
+    row_length = start
+    for row_index in range(1, n_rows):
+        groups = row_length // step
+        parts: list[str] = []
         for _ in range(groups):
             if step - 1 > 0:
                 parts.append(f"{step - 1} sc")
             parts.append("inc")
-        remainder = L % step
+        remainder = row_length % step
         if remainder:
             parts.append(f"{remainder} sc")
-        L = L + groups
-        rows.append(f"Row {r:3d} [{L:3d} st]:  " + ", ".join(parts))
+        row_length = row_length + groups
+        rows.append(f"Row {row_index:3d} [{row_length:3d} st]:  " + ", ".join(parts))
     return "\n".join(rows) + "\n"
 
 
 def circle(n_rows: int = 15) -> str:
-    """Generate a circular crochet pattern: 12 stitches in the first row, then 12
-    more each row."""
+    """Generate a circular crochet pattern.
 
-    def circleRow(n):
-        return f"Row {(n + 1):3d} [{12 * (n + 2):3d} st]:  " + ", ".join(
-            [", ".join(["sc"] * n + ["inc"]) for _ in range(12)]
+    Each row starts with 12 stitches and adds 12 more than the row below.
+
+    Parameters:
+    - n_rows: Number of rows.
+
+    Returns:
+    - The generated pattern text.
+    """
+
+    def circle_row(row_index: int) -> str:
+        """Render one circular row with 12 groups of stitches."""
+        return f"Row {(row_index + 1):3d} [{12 * (row_index + 2):3d} st]:  " + ", ".join(
+            [", ".join(["sc"] * row_index + ["inc"]) for _ in range(12)]
         )
 
     rows = ["Row   0 [ 12 st]:  12 sc"]
-    for n in range(n_rows - 1):
-        rows.append(circleRow(n))
+    for row_index in range(n_rows - 1):
+        rows.append(circle_row(row_index))
     return "\n".join(rows) + "\n"
 
 
@@ -206,7 +218,7 @@ def _runs(tokens: list[str]) -> str:
 
 
 def _row(previous: int, target: int) -> str:
-    """One row of ``target`` stitches worked into ``previous`` stitches below.
+    """Build one row of ``target`` stitches worked into ``previous`` stitches below.
 
     Increases are spread as evenly as the counts allow.  Decreases keep at
     least one stitch between them, so no stitch is worked into twice.
@@ -228,11 +240,11 @@ def _row(previous: int, target: int) -> str:
         positions.append(max(position, positions[-1] + 2 if positions else 0))
     if positions[-1] + 1 >= previous:
         raise ValueError(f"cannot fit {removed} decreases into {previous} stitches")
-    marks = set(positions)
+    decrease_marks = set(positions)
     tokens: list[str] = []
     index = 0
     while index < previous:
-        if index in marks:
+        if index in decrease_marks:
             tokens.append("dec")
             index += 2
         else:
@@ -242,7 +254,7 @@ def _row(previous: int, target: int) -> str:
 
 
 def _from_profile(profile: list[int]) -> str:
-    """A pattern with one row per entry of ``profile``, starting from a flat ring."""
+    """Build a pattern with one row per entry, starting from a flat ring."""
     rows = [f"Row   0 [{profile[0]:3d} st]:  {profile[0]} sc"]
     for index in range(1, len(profile)):
         target = profile[index]
@@ -251,11 +263,14 @@ def _from_profile(profile: list[int]) -> str:
 
 
 def tube(n_rows: int = 10, stitches: int = 12) -> str:
-    """Generate a tube of constant circumference: no increases.
+    """Generate a tube of constant circumference.
 
-    Args:
-        n_rows: Number of rows.
-        stitches: Stitches in every row.
+    Parameters:
+    - n_rows: Number of rows.
+    - stitches: Stitches in every row.
+
+    Returns:
+    - The generated pattern text.
     """
     return _from_profile([stitches] * n_rows)
 
@@ -263,24 +278,31 @@ def tube(n_rows: int = 10, stitches: int = 12) -> str:
 def bowl(increase_rows: int = 6, start: int = 6, step: int = 6, wall_rows: int = 5) -> str:
     """Generate a bowl: a flat base that grows by ``step`` a row, then straight walls.
 
-    Args:
-        increase_rows: Rows spent flaring the base, including the first row.
-        start: Stitches in the first row.
-        step: Stitches added per base row.
-        wall_rows: Straight rows worked after the base.
+    Parameters:
+    - increase_rows: Rows spent flaring the base, including the first row.
+    - start: Stitches in the first row.
+    - step: Stitches added per base row.
+    - wall_rows: Straight rows worked after the base.
+
+    Returns:
+    - The generated pattern text.
     """
     base = [start + step * row for row in range(increase_rows)]
     return _from_profile(base + [base[-1]] * wall_rows)
 
 
 def ball(rounds: int = 6, start: int = 6, step: int = 6) -> str:
-    """Generate a closed sphere the textbook way: grow by ``step`` a row up to the
-    equator, then mirror the rows back down.
+    """Generate a closed sphere the textbook way.
 
-    Args:
-        rounds: Increase rows, including the first row and the equator.
-        start: Stitches in the first row.
-        step: Stitches added per increase row.
+    Grow by ``step`` a row up to the equator, then mirror the rows back down.
+
+    Parameters:
+    - rounds: Increase rows, including the first row and the equator.
+    - start: Stitches in the first row.
+    - step: Stitches added per increase row.
+
+    Returns:
+    - The generated pattern text.
     """
     up = [start + step * row for row in range(rounds)]
     return _from_profile(up + up[-2::-1])
@@ -293,10 +315,13 @@ def ball_even(steps: int = 5, start: int = 8, step: int = 8) -> str:
     so it makes a better looking piece of fabric - but the extra rows pack more
     stitches into the same surface, which is where the growth limit hits.
 
-    Args:
-        steps: Increase rows, including the first row and the equator.
-        start: Stitches in the first row.
-        step: Stitches added per increase row.
+    Parameters:
+    - steps: Increase rows, including the first row and the equator.
+    - start: Stitches in the first row.
+    - step: Stitches added per increase row.
+
+    Returns:
+    - The generated pattern text.
     """
     up = [start]
     for index in range(1, steps):
@@ -318,11 +343,11 @@ class ExamplePattern:
 
 
 CATALOGUE: list[ExamplePattern] = [
-    ExamplePattern("sphere-small", "smallSphere", "sphere, 7 rows", smallSphere),
-    ExamplePattern("sphere-large", "spherePattern", "sphere, 15 rows", spherePattern),
-    ExamplePattern("lathe", "lathe2", "lathe / vase, 37 rows", lathe2),
-    ExamplePattern("volume", "strPattern", "closed 52-row sphere", strPattern),
-    ExamplePattern("cone", "testPattern", "artificial doubling cone", testPattern),
+    ExamplePattern("sphere-small", "small sphere", "sphere, 7 rows", SMALL_SPHERE_PATTERN),
+    ExamplePattern("sphere-large", "sphere pattern", "sphere, 15 rows", SPHERE_PATTERN),
+    ExamplePattern("lathe", "lathe pattern", "lathe / vase, 37 rows", LATHE_PATTERN),
+    ExamplePattern("volume", "volume pattern", "closed 52-row sphere", VOLUME_PATTERN),
+    ExamplePattern("cone", "doubling cone", "artificial doubling cone", DOUBLING_CONE_PATTERN),
     ExamplePattern(
         "hyperbolic",
         "hyperbolic(11, 20, 4)",
@@ -343,10 +368,19 @@ CATALOGUE: list[ExamplePattern] = [
 
 
 def keys() -> list[str]:
+    """Return the catalogue keys in display order."""
     return [example.key for example in CATALOGUE]
 
 
 def by_key(key: str) -> ExamplePattern:
+    """Return the catalogue entry named ``key``.
+
+    Parameters:
+    - key: Catalogue key, such as ``"hyperbolic"``.
+
+    Returns:
+    - The matching example pattern.
+    """
     for example in CATALOGUE:
         if example.key == key:
             return example

@@ -44,9 +44,14 @@ Viewer().save_png(graph, "renders/model.png", camera=Camera.FRONT, mark_close=0.
 ```
 uv sync --extra dev
 uv run pytest
+uv run ruff check src tests scripts
+uv run mypy
 ```
 
-Build the interactive demo page + docs :
+Code follows the project Python guidelines: every parameter and return is type
+annotated, public functions use NumPy-style docstrings with a `Parameters:` bullet list.
+
+Build the interactive demo page and docs:
 
 ```
 # writes `docs/demo/index.md` and its assets
