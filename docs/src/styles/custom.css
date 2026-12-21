@@ -4,3 +4,18 @@
 .pyd-source-link {
   display: none;
 }
+
+/* Keep a lone previous/next link on its own side instead of stretching. */
+@media (min-width: 40em) {
+  .pagination-links a:only-child {
+    width: calc(50% - 0.5rem);
+  }
+
+  .pagination-links a[rel="prev"]:only-child {
+    justify-self: start;
+  }
+
+  .pagination-links a[rel="next"]:only-child {
+    justify-self: end;
+  }
+}
