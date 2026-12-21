@@ -48,20 +48,19 @@ uv run ruff check src tests scripts
 uv run mypy
 ```
 
-Code follows the project Python guidelines: every parameter and return is type
-annotated, public functions use NumPy-style docstrings with a `Parameters:` bullet list.
+Docstrings follow a NumPy-like style with a `Parameters:` bullet list.
 
-Build the interactive demo page and docs:
+The documentation site is an Astro/Starlight project under `docs/`, requiring Node 22.12 or later.
 
+To build the interactive demo page and site:
 ```
-# writes `docs/demo/index.md` and its assets
+# writes `docs/src/content/docs/demo.mdx` and `docs/public/demo/`
 uv run python scripts/build_demo.py
 
-uv run mkdocs build --strict
+cd docs
+npm install
+npm run build
 ```
 
-Or a single self-contained HTML file, which needs no server:
-
-```
-uv run python scripts/build_standalone.py --out demo.html
-```
+The output is written to `docs/dist/`. 
+For local development, run `npm run dev` from `docs/`.

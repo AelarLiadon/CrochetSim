@@ -1,9 +1,8 @@
 """Build the interactive demo page for CrochetSim's example patterns.
 
-Writes Markdown plus its assets under ``docs/`` so that MkDocs renders it exactly
-like any other documentation page.  The theme owns the entire look - header,
-navigation, typography, admonitions, tables - and the models follow the site's
-light/dark toggle.
+Writes the MDX page used by the Starlight site plus the JavaScript assets it
+loads.  Starlight owns the page shell and typography; the generated page only
+adds the example cards, and the models follow the site's light/dark toggle.
 
 Usage::
 
@@ -14,6 +13,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import html
 import json
 from pathlib import Path
 from typing import Any
@@ -34,18 +34,23 @@ DEFAULT_KEYS = [
     "circle",
 ]
 
-# Verdict -> admonition type
-VERDICT_KIND = {"CLEAN": "success", "TIGHT": "warning", "DEFECTIVE": "failure"}
-
+# Verdict -> Starlight Aside type
+VERDICT_KIND = {"CLEAN": "tip", "TIGHT": "caution", "DEFECTIVE": "danger"}
+VERDICT_ICON = {"CLEAN": "approve-check-circle"}
 VERDICT_TEXT = {
     "TIGHT": "{pairs} non-adjacent stitch pair(s) come closer than {mark:g} without crossing.",
     "DEFECTIVE": "{pairs} non-adjacent stitch pair(s) come closer than {mark:g}.",
 }
 
-# The loader and the stylesheet are hand-written next to the generated page
-# rather than emitted here; see docs/demo/demo.js and docs/demo/demo.css.
+# The loader and the stylesheet are hand-written next to the generated assets;
+# see docs/public/demo/demo.js and docs/public/demo/demo.css.
 LOADER = "demo.js"
 STYLESHEET = "demo.css"
+
+# Generated outputs.  The page is part of the Starlight content collection; the
+# other assets are served as static files from the site root.
+DEFAULT_ASSET_DIR = "docs/public/demo"
+DEFAULT_PAGE_PATH = "docs/src/content/docs/demo.mdx"
 
 
 def _title(key: str) -> str:
@@ -62,14 +67,9 @@ def _title(key: str) -> str:
     return key.replace("-", " ").capitalize()
 
 
-def _plain_cell(text: str) -> str:
-    """Escape the pipe so a value cannot break out of a Markdown table cell."""
-    return text.replace("|", "\\|")
-
-
-def _escape_json(payload: str) -> str:
-    """Make a JSON string safe inside a ``<script type="application/json">`` tag."""
-    return payload.replace("<", "\\u003c")
+def _html_cell(text: str) -> str:
+    """Escape text so it cannot break out of an HTML table cell."""
+    return html.escape(text)
 
 
 def _theme(style: RenderStyle) -> dict[str, Any]:
@@ -184,38 +184,55 @@ def resolve_keys(parser: argparse.ArgumentParser, spec: str, known: list[str]) -
 # documentation page
 # ---------------------------------------------------------------------------
 INTRO = """\
-# Interactive demo
+---
+title: Interactive demo
+description: Example patterns with pannable 3D models, written patterns, and code.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import DemoAssets from '../../components/DemoAssets.astro';
 
 This page shows examples of crochet patterns that CrochetSim can solve and render in 3D.
 
 *drag to rotate, scroll to zoom, and hover a stitch for its radius, height and row.*
 
-!!! note "Multiplicity of solutions"
+Red edges mark non-adjacent stitch pairs that come closer than {mark:g}, and as such
+can't cleanly embed.
 
-    Patterns are modeled as a flexible shell of fabric,
-    as such there are many solutions to the same pattern.
-    The demos show one possible solution, which may be partially squished
-    like a real piece of crochet.
+<Aside type="note" title="Multiplicity of solutions">
+
+Patterns are modeled as a flexible shell of fabric,
+as such there are many solutions to the same pattern.
+The demos show one possible solution, which may be partially squished
+like a real piece of crochet.
+
+</Aside>
 """
 
 OUTRO = """\
----
-
 Built by `scripts/build_demo.py` from CrochetSim's built-in example patterns,
 rendered with plotly.js {version}.
+
+<DemoAssets />
 """
 
 
 def _stats_table(stats: list[tuple[str, str]]) -> str:
-    """A two-column Markdown table, transposed so it stays narrow on screen."""
-    header = " | ".join(_plain_cell(name) for name, _ in stats)
-    rule = " | ".join("--:" for _ in stats)
-    values = " | ".join(_plain_cell(value) for _, value in stats)
-    return f"| {header} |\n| {rule} |\n| {values} |"
+    """Render the stats as a compact HTML table that Starlight will not pad out."""
+    header = "".join(f"<th>{_html_cell(name)}</th>" for name, _ in stats)
+    values = "".join(f"<td>{_html_cell(value)}</td>" for _, value in stats)
+    return "\n".join(
+        [
+            '<table class="crochetsim-stats">',
+            f"<thead><tr>{header}</tr></thead>",
+            f"<tbody><tr>{values}</tr></tbody>",
+            "</table>",
+        ]
+    )
 
 
 def _reproduce(card: dict[str, Any]) -> str:
-    """The snippet that regenerates this card, so a reader can check the numbers."""
+    """Return the snippet that regenerates this card so a reader can check it."""
     key = card["key"]
     return "\n".join(
         [
@@ -230,12 +247,20 @@ def _reproduce(card: dict[str, Any]) -> str:
     )
 
 
-def _card_markdown(card: dict[str, Any], viewport: int) -> str:
+def _card_mdx(card: dict[str, Any], viewport: int) -> str:
+    """Render one example as an MDX section with its model and written pattern."""
     key = card["key"]
-    pattern = "\n".join(f"    {line}" for line in card["pattern"].splitlines() if line.strip())
-    verdict = [f'!!! {card["kind"]} "{card["verdict"]}"']
+    pattern = "\n".join(line for line in card["pattern"].splitlines() if line.strip())
+    icon = VERDICT_ICON.get(card["verdict"])
+    icon_attr = f' icon="{icon}"' if icon else ""
+    verdict_class = card["verdict"].lower()
+    verdict = [
+        f'<div class="crochetsim-verdict crochetsim-verdict--{verdict_class}">',
+        f'<Aside type="{card["kind"]}" title="{card["verdict"]}"{icon_attr}>',
+    ]
     if card["verdict_text"]:
-        verdict += ["", f"    {card['verdict_text']}"]
+        verdict += ["", card["verdict_text"]]
+    verdict += ["", "</Aside>", "</div>"]
     return "\n".join(
         [
             f"## {card['title']}",
@@ -250,20 +275,23 @@ def _card_markdown(card: dict[str, Any], viewport: int) -> str:
             "",
             _reproduce(card),
             "",
-            '??? note "Written pattern"',
+            "<details>",
+            "<summary>Written pattern</summary>",
             "",
-            "    ```text",
+            "```text",
             pattern,
-            "    ```",
+            "```",
+            "",
+            "</details>",
             "",
         ]
     )
 
 
-def render_markdown(cards: list[dict[str, Any]], mark_close: float, viewport: int) -> str:
-    """Render the page body from solved cards.
+def render_mdx(cards: list[dict[str, Any]], mark_close: float, viewport: int) -> str:
+    """Render the Starlight MDX page from solved cards.
 
-    Everything here is a construct the theme already styles.
+    Everything here is a construct Starlight already styles.
 
     Parameters:
     - cards: Solved example payloads.
@@ -271,22 +299,16 @@ def render_markdown(cards: list[dict[str, Any]], mark_close: float, viewport: in
     - viewport: Height in pixels of each interactive model.
 
     Returns:
-    - The Markdown page body.
+    - The MDX page source.
     """
     from plotly.offline import get_plotlyjs_version
 
-    body = "\n".join(_card_markdown(card, viewport) for card in cards)
-    assets = "\n".join(
-        [f'<link rel="stylesheet" href="{STYLESHEET}">']
-        + [f'<script src="{name}"></script>' for name in ("plotly.min.js", "figures.js", LOADER)]
-    )
+    body = "\n".join(_card_mdx(card, viewport) for card in cards)
     return "\n".join(
         [
-            INTRO.format(mark=mark_close),
+            INTRO.replace("{mark:g}", f"{mark_close:g}"),
             body,
             OUTRO.format(version=get_plotlyjs_version()),
-            "",
-            assets,
             "",
         ]
     )
@@ -315,13 +337,18 @@ def render_figures_js(cards: list[dict[str, Any]]) -> str:
 
 
 def write_page(
-    cards: list[dict[str, Any]], out_dir: Path, mark_close: float, viewport: int
+    cards: list[dict[str, Any]],
+    asset_dir: Path,
+    page_path: Path,
+    mark_close: float,
+    viewport: int,
 ) -> list[Path]:
-    """Write the Markdown page and assets it loads.
+    """Write the MDX page and the JavaScript assets it loads.
 
     Parameters:
     - cards: Solved example payloads.
-    - out_dir: Directory that receives the page and its assets.
+    - asset_dir: Directory that receives the JavaScript assets.
+    - page_path: Path of the generated MDX page.
     - mark_close: Distance labelled in the page introduction.
     - viewport: Height in pixels of each interactive model.
 
@@ -329,27 +356,27 @@ def write_page(
     - The paths written.
     """
     for name in (LOADER, STYLESHEET):
-        sibling = out_dir / name
+        sibling = asset_dir / name
         if not sibling.exists():
             raise SystemExit(f"missing {sibling}; the demo page loads it as a sibling")
 
     from plotly.offline import get_plotlyjs
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    written = []
-    for name, text in (
-        ("index.md", render_markdown(cards, mark_close, viewport)),
-        ("figures.js", render_figures_js(cards)),
-        ("plotly.min.js", get_plotlyjs()),
+    asset_dir.mkdir(parents=True, exist_ok=True)
+    page_path.parent.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    for path, text in (
+        (page_path, render_mdx(cards, mark_close, viewport)),
+        (asset_dir / "figures.js", render_figures_js(cards)),
+        (asset_dir / "plotly.min.js", get_plotlyjs()),
     ):
-        path = out_dir / name
         path.write_text(text, encoding="utf-8")
         written.append(path)
     return written
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Generate the MkDocs demo page and its assets.
+    """Generate the Starlight demo page and its assets.
 
     Parameters:
     - argv: Optional command-line arguments; defaults to ``sys.argv``.
@@ -362,7 +389,12 @@ def main(argv: list[str] | None = None) -> int:
         "-o",
         "--out",
         default=None,
-        help="output directory (default docs/demo), which MkDocs turns into the demo page",
+        help="asset directory (default docs/public/demo)",
+    )
+    parser.add_argument(
+        "--page",
+        default=None,
+        help="generated page path (default docs/src/content/docs/demo.mdx)",
     )
     parser.add_argument(
         "--keys",
@@ -388,11 +420,12 @@ def main(argv: list[str] | None = None) -> int:
     keys = resolve_keys(parser, args.keys, known)
     cards = solve_cards(keys, args.tries, args.mark_close)
 
-    out_dir = Path(args.out or "docs/demo")
-    written = write_page(cards, out_dir, args.mark_close, args.viewport)
+    asset_dir = Path(args.out or DEFAULT_ASSET_DIR)
+    page_path = Path(args.page or DEFAULT_PAGE_PATH)
+    written = write_page(cards, asset_dir, page_path, args.mark_close, args.viewport)
     total = sum(path.stat().st_size for path in written)
     print(
-        f"wrote {out_dir}/index.md plus {len(written) - 1} assets "
+        f"wrote {page_path} plus {len(written) - 1} assets "
         f"({total / 1024 / 1024:.1f} MB, {len(cards)} patterns)"
     )
     return 0

@@ -1,4 +1,7 @@
-# Growth rate and over-density
+---
+title: Growth rate and over-density
+description: Why some crochet patterns cannot be embedded cleanly, and what that says about the pattern.
+---
 
 Not every written pattern can be embedded cleanly, and the failure is a property
 of the pattern rather than of the solver. This page records the measured boundary.
@@ -70,7 +73,7 @@ radius *nearly* cleans the healthy `sphere-large` control (0 crossings, min gap
 0.795), so the prior is not the culprit: `volume` has no clean configuration near a
 sphere at any radius. (These figures come from the multi-seed balloon experiment
 recorded in `REFACTOR.md`, hence the baseline of 16 crossings rather than the 84
-of the single-seed table in [geometry](geometry.md).)
+of the single-seed table in [geometry](../geometry/).)
 
 ## The shape prior does not know which shape you meant
 

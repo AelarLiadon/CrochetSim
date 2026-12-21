@@ -1,0 +1,6 @@
+/* Site-specific additions on top of Starlight's defaults. */
+
+/* Match the previous mkdocs configuration, which set show_source: false. */
+.pyd-source-link {
+  display: none;
+}

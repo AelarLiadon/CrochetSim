@@ -6,10 +6,8 @@
     solution.certificate.is_clean()
     solution.save_html("hyperbolic.html")     # needs crochetsim[view]
 
-Importing this package never imports matplotlib or plotly: the presentation layer
-is pulled in only when something is drawn, so a core install works headless.
-Renderers and ``Camera`` are not re-exported here; reach them through
-:mod:`crochetsim.display`.
+This package can work headlessly without Matplotlib or Plotly installed.
+The presentation layer is only pulled in when a display is needed.
 """
 
 from . import examples

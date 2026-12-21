@@ -10,9 +10,6 @@ permissions:
   pages: write
   id-token: write
 
-# One Pages site per repository, so the docs and the demo ship together in a
-# single artifact.  The demo is an ordinary page of the documentation, generated
-# into docs/demo/ before MkDocs runs, so there is no ordering trap to fall into.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -24,19 +21,27 @@ jobs:
       MPLBACKEND: Agg
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.10"
-      - run: uv sync --extra docs --extra view
-      # The demo is a documentation page, so it is generated before MkDocs runs.
+      - run: uv sync --extra view
+      - run: npm ci
+        working-directory: docs
+      # The demo has special functionality, it is generated before Astro runs.
       - name: Build the interactive demo
         run: uv run python scripts/build_demo.py
       - name: Build the documentation
-        run: uv run mkdocs build --strict
+        run: npm run build
+        working-directory: docs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: docs/dist
 
   deploy:
     needs: build

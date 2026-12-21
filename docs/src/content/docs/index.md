@@ -1,6 +1,9 @@
-# CrochetSim
+---
+title: CrochetSim
+description: Crochet fabric simulator, turning written crochet patterns into 3D meshes.
+---
 
-Crochet fabric simulator, turning written crochet patterns into 3d meshes.
+Crochet fabric simulator, turning written crochet patterns into 3D meshes.
 
 Currently supports sc, inc, and dec stitches in rounds.
 
@@ -33,7 +36,7 @@ the default tries several seeds and keeps the cleanest embedding.
 
 ## Live demo
 
-[**Interactive demo**](demo/index.md) - example patterns, each with a pannable
+[**Interactive demo**](demo/) - example patterns, each with a pannable
 3D model, its written pattern, and corresponding code.
 
 Red edges mark non-adjacent stitch pairs that come closer than 0.8, and as such
@@ -43,10 +46,10 @@ can't cleanly embed.
 <!--
 ## Where to go next
 
-- [The solver](explanation/solver.md) - how unit-edge embedding works, and why the
+- [The solver](explanation/solver/) - how unit-edge embedding works, and why the
   shape prior is load-bearing.
-- [Certifying an embedding](explanation/geometry.md) - the min-gap certificate, the
+- [Certifying an embedding](explanation/geometry/) - the min-gap certificate, the
   graded verdicts, and two traps.
-- [Growth rate and over-density](explanation/growth-limit.md) - why some patterns
+- [Growth rate and over-density](explanation/growth-limit/) - why some patterns
   cannot be embedded cleanly, and what that says about the pattern.
-- [API reference](reference/api.md) - every public name. -->
+- [API reference](reference/api/) - every public name. -->

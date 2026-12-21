@@ -1,6 +1,7 @@
 """Geometry measurement and certification.
 
-Pure functions of coordinates that report faces, edge proximity, face
+Utilities for analyzing the geometry of a stitch graph.
+The functions report faces, edge proximity, face
 intersections, normals and curvature.  :class:`SelfIntersectionDetector`,
 :class:`SurfaceMetrics` and :class:`Certifier` are the API.
 """

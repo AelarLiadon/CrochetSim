@@ -13,10 +13,9 @@
   var mounted = [];
 
   function scheme() {
-    var declared =
-      (document.body && document.body.getAttribute("data-md-color-scheme")) ||
-      document.documentElement.getAttribute("data-md-color-scheme");
-    if (declared) return declared === "slate" ? "dark" : "light";
+    // Starlight writes data-theme="light" or "dark" on <html>.
+    var declared = document.documentElement.getAttribute("data-theme");
+    if (declared === "dark" || declared === "light") return declared;
     return systemPrefersDark.matches ? "dark" : "light";
   }
 
@@ -103,18 +102,14 @@
     });
   }
 
-  if (document.body) {
-    new MutationObserver(restyle).observe(document.body, {
-      attributes: true,
-      attributeFilter: ["data-md-color-scheme"],
-    });
-  }
+  new MutationObserver(restyle).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"],
+  });
   systemPrefersDark.addEventListener("change", restyle);
-  // Material's instant navigation re-renders the page body without a reload, so
-  // re-observe on every navigation if that global is present.
-  if (window.document$ && typeof window.document$.subscribe === "function") {
-    window.document$.subscribe(init);
-  } else if (document.readyState === "loading") {
+  // Re-observe after Astro view transitions, if the site enables them.
+  document.addEventListener("astro:page-load", init);
+  if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
   } else {
     init();

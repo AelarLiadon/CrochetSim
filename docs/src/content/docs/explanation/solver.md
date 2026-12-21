@@ -1,4 +1,7 @@
-# The solver
+---
+title: The solver
+description: How unit-edge embedding works, and why the shape prior is load-bearing.
+---
 
 `UnitEdgeSolver` finds coordinates `X` such that `|X_u - X_v| = 1` on every edge.
 Four things happen, in order:

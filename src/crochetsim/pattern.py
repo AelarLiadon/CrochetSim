@@ -1,3 +1,5 @@
+"""Pattern parsing and stitch graph construction."""
+
 from __future__ import annotations
 
 import random

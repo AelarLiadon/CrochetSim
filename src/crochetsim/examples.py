@@ -1,5 +1,5 @@
 """Built-in example patterns, plus generators for hyperbolic, circular and
-axisymmetric ones."""
+axisymmetric patterns."""
 
 from dataclasses import dataclass
 
