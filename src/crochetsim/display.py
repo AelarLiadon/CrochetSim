@@ -1,7 +1,6 @@
-"""Presentation: turn a positioned stitch graph into visuals.
+"""Display utilities for visualizing stitch graphs.
 
-Matplotlib PNGs, an interactive matplotlib window, a self-contained plotly HTML
-model and the face-coloured view.
+Uses Matplotlib or Plotly.
 """
 
 from __future__ import annotations

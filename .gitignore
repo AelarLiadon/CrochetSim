@@ -9,15 +9,22 @@ wheels/
 # Virtual environments
 .venv
 
+# IDE
+.vscode/
+
 # Local exploration and generated output
 scratch/
 renders/
-site/
 
-# The generated demo page and its assets; demo.js beside them is hand-written.
-docs/demo/index.md
-docs/demo/figures.js
-docs/demo/plotly.min.js
+# Astro/Starlight docs site
+docs/node_modules/
+docs/dist/
+docs/.astro/
+
+# Generated demo page and its data assets; demo.js and demo.css are hand-written.
+docs/src/content/docs/demo.mdx
+docs/public/demo/figures.js
+docs/public/demo/plotly.min.js
 
 # 3D model files
 *.stl

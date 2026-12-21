@@ -1,0 +1,31 @@
+/* Stats table under each model on the demo page.
+ *
+ * Starlight sizes table cells for prose, which leaves a grid of seven numbers
+ * airy and pushes it into a horizontal scroll.  Only the generated MDX page
+ * emits this class, so the prose tables on the other pages keep Starlight's
+ * own spacing.
+ */
+
+.crochetsim-stats {
+  width: 100%;
+}
+
+.crochetsim-stats th,
+.crochetsim-stats td {
+  padding: 0.35rem 0.55rem;
+}
+
+.crochetsim-stats th {
+  min-width: 0;
+}
+
+.crochetsim-stats + * {
+  margin-top: 0.8em;
+}
+
+/* CLEAN is a positive verdict, denoted by a green check mark. */
+.crochetsim-verdict--clean .starlight-aside {
+  --sl-color-asides-text-accent: var(--sl-color-green-high);
+  --sl-color-asides-border: var(--sl-color-green);
+  background-color: var(--sl-color-green-low);
+}

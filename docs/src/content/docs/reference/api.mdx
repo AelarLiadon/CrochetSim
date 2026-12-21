@@ -1,7 +1,9 @@
-# API reference
+---
+title: API reference
+description: Public interface of CrochetSim.
+---
 
-The curated top-level API is re-exported from the package, so the common path
-needs no submodule knowledge:
+import { Autodoc } from 'starlight-pydocs/components';
 
 ```python
 import crochetsim as cs
@@ -16,41 +18,41 @@ for a solver-only installation. Reach them through `crochetsim.display`.
 
 The full pipeline: pattern text in, positioned certified model out.
 
-::: crochetsim.api
+<Autodoc name="crochetsim.api" headingLevel={3} />
 
 ## Pattern domain
 
 Stitches, rows, patterns, and the stitch graph they produce.
 
-::: crochetsim.pattern
+<Autodoc name="crochetsim.pattern" headingLevel={3} />
 
 ## Example data
 
 The built-in pattern texts and the generators.
 
-::: crochetsim.examples
+<Autodoc name="crochetsim.examples" headingLevel={3} />
 
 ## Measurement
 
 Given coordinates, report exactness, self-intersection and curvature.
 
-::: crochetsim.metrics
+<Autodoc name="crochetsim.metrics" headingLevel={3} />
 
 ## Solver
 
 Solves 3D embeddings of the stitch graphs.
 
-::: crochetsim.embedding
+<Autodoc name="crochetsim.embedding" headingLevel={3} />
 
 ## Presentation
 
 PNGs, an interactive window, a pannable plotly model and the face-coloured view.
 Imports matplotlib and plotly lazily, so anything else can be used headless.
 
-::: crochetsim.display
+<Autodoc name="crochetsim.display" headingLevel={3} />
 
 ## Errors
 
-Custom errors raised by this package.
-
-::: crochetsim._errors
+Custom errors are re-exported from the top-level package, so their docstrings
+appear on the [CrochetSim API page](../../api/crochetsim/). Every deliberate
+error derives from `CrochetError` and the closest builtin.

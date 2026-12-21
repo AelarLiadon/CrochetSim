@@ -1,8 +1,4 @@
-"""The one-call facade: pattern text in, positioned certified model out.
-
-:func:`solve` is the whole library in one call.  Everything it returns is also
-reachable through the submodules, for callers who want to drive the pieces
-themselves.
+"""Entry point for the full simulation pipeline.
 """
 
 from __future__ import annotations

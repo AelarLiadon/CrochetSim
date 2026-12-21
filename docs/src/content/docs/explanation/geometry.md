@@ -1,4 +1,7 @@
-# Certifying an embedding
+---
+title: Certifying an embedding
+description: The min-gap certificate, graded verdicts, face extraction, and two traps.
+---
 
 `Certifier().certify(graph, x)` measures one embedding and grades it. It never
 prints and never solves; `Certificate.describe()` is what produces text.
